@@ -140,8 +140,8 @@ func TestHighLevelRedactionStandard(t *testing.T) {
 			for _, format := range []string{"json", "console"} {
 				for _, enabled := range []bool{false, true} {
 					t.Run(entry+"/"+strings.Join(outputs, "+")+"/"+format+"/"+map[bool]string{false: "off", true: "on"}[enabled], func(t *testing.T) {
-						resetGlobalState(t)
-						t.Cleanup(func() { resetGlobalState(t) })
+						isolateGlobalState(t)
+
 						cfg := highLevelConfig(t, enabled)
 						cfg.Format, cfg.Outputs = format, outputs
 						capture, err := os.CreateTemp(t.TempDir(), "stdout")
@@ -252,8 +252,8 @@ func TestHighLevelRedactionSplit(t *testing.T) {
 	for _, global := range []bool{false, true} {
 		for _, enabled := range []bool{false, true} {
 			t.Run(map[bool]string{false: "instance", true: "global"}[global]+map[bool]string{false: "/off", true: "/on"}[enabled], func(t *testing.T) {
-				resetGlobalState(t)
-				t.Cleanup(func() { resetGlobalState(t) })
+				isolateGlobalState(t)
+
 				cfg := highLevelConfig(t, enabled)
 				var logger *zap.Logger
 				var cleanup func() error
@@ -318,8 +318,8 @@ func TestHighLevelRedactionSplit(t *testing.T) {
 }
 
 func TestHighLevelRedactionCustomCore(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	sink := &recordingWriteSyncCloser{}
 	core := zapcore.NewCore(zapcore.NewJSONEncoder(testEncoderConfig()), sink, zap.DebugLevel)
 	calls := 0
@@ -353,8 +353,8 @@ func TestHighLevelRedactionCustomCore(t *testing.T) {
 func TestHighLevelRedactionLifecycle(t *testing.T) {
 	for _, entry := range []string{"New", "NewSplit", "Configure", "ConfigureSplit"} {
 		t.Run(entry, func(t *testing.T) {
-			resetGlobalState(t)
-			t.Cleanup(func() { resetGlobalState(t) })
+			isolateGlobalState(t)
+
 			cfg := highLevelConfig(t, true)
 			cfg.LogPath = filepath.Join(cfg.LogPath, "not-created")
 			cfg.Redaction.Keys = nil

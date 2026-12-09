@@ -267,3 +267,51 @@ func newBenchmarkSplitOutput() *SplitOutput {
 		errorOut: benchmarkWriteSyncCloser{},
 	}
 }
+
+// Real files include filesystem writes but exclude per-entry Sync and durability guarantees.
+func BenchmarkLoggerSplitOutputFileWrite(b *testing.B) {
+	payload := []byte("{\"level\":\"info\",\"message\":\"request completed\",\"request_id\":\"req-1234567890\"}\n")
+	for _, mode := range []string{"serial", "parallel_same_level", "parallel_mixed_level"} {
+		b.Run(mode, func(b *testing.B) {
+			output, err := NewSplitOutput(b.TempDir(), "bench")
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() {
+				if err := output.Close(); err != nil {
+					b.Error(err)
+				}
+			})
+			b.ReportAllocs()
+			b.SetBytes(int64(len(payload)))
+			b.ResetTimer()
+			if mode == "serial" {
+				for b.Loop() {
+					if n, err := output.Write(zapcore.InfoLevel, payload); err != nil || n != len(payload) {
+						b.Fatalf("Write = (%d, %v), want (%d, nil)", n, err, len(payload))
+					}
+				}
+			} else {
+				b.RunParallel(func(pb *testing.PB) {
+					levels := [...]zapcore.Level{zapcore.InfoLevel, zapcore.WarnLevel, zapcore.ErrorLevel}
+					index := 0
+					for pb.Next() {
+						level := zapcore.InfoLevel
+						if mode == "parallel_mixed_level" {
+							level = levels[index%len(levels)]
+							index++
+						}
+						if n, err := output.Write(level, payload); err != nil || n != len(payload) {
+							b.Errorf("Write = (%d, %v), want (%d, nil)", n, err, len(payload))
+							return
+						}
+					}
+				})
+			}
+			b.StopTimer()
+			if err := output.Sync(); err != nil {
+				b.Fatal(err)
+			}
+		})
+	}
+}

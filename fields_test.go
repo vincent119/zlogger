@@ -118,48 +118,32 @@ func TestStringsField(t *testing.T) {
 
 func TestIntFields(t *testing.T) {
 	tests := []struct {
-		name string
-		key  string
+		name     string
+		field    Field
+		want     int64
+		wantType zapcore.FieldType
 	}{
-		{"Int", "int_key"},
-		{"Int8", "int8_key"},
-		{"Int16", "int16_key"},
-		{"Int32", "int32_key"},
-		{"Int64", "int64_key"},
+		{"Int", Int("value", 42), 42, zapcore.Int64Type},
+		{"Int8", Int8("value", -8), -8, zapcore.Int8Type},
+		{"Int16", Int16("value", -16), -16, zapcore.Int16Type},
+		{"Int32", Int32("value", -32), -32, zapcore.Int32Type},
+		{"Int64", Int64("value", -64), -64, zapcore.Int64Type},
 	}
-
-	// Test Int
-	field := Int("int_key", 42)
-	if field.Key != "int_key" {
-		t.Errorf("Int: expected key 'int_key', got %s", field.Key)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.field.Key != "value" {
+				t.Errorf("key = %q, want value", tt.field.Key)
+			}
+			data := encodeStructuredFields(t, "json", tt.field)
+			entry := decodeTestJSON(t, data)
+			if entry["value"] != float64(tt.want) {
+				t.Errorf("encoded integer = %v, want %d", entry["value"], tt.want)
+			}
+			if tt.field.Type != tt.wantType {
+				t.Errorf("integer type = %v, want %v", tt.field.Type, tt.wantType)
+			}
+		})
 	}
-
-	// Test Int8
-	field8 := Int8("int8_key", 8)
-	if field8.Key != "int8_key" {
-		t.Errorf("Int8: expected key 'int8_key', got %s", field8.Key)
-	}
-
-	// Test Int16
-	field16 := Int16("int16_key", 16)
-	if field16.Key != "int16_key" {
-		t.Errorf("Int16: expected key 'int16_key', got %s", field16.Key)
-	}
-
-	// Test Int32
-	field32 := Int32("int32_key", 32)
-	if field32.Key != "int32_key" {
-		t.Errorf("Int32: expected key 'int32_key', got %s", field32.Key)
-	}
-
-	// Test Int64
-	field64 := Int64("int64_key", 64)
-	if field64.Key != "int64_key" {
-		t.Errorf("Int64: expected key 'int64_key', got %s", field64.Key)
-	}
-
-	// Avoid unused warning
-	_ = tests
 }
 
 func TestUintFields(t *testing.T) {

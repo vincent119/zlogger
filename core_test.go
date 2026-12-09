@@ -48,8 +48,8 @@ func TestParseLevel(t *testing.T) {
 }
 
 func TestSplitInstancesAreIndependent(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	firstCfg := DefaultConfig()
 	firstCfg.LogPath = t.TempDir()
 	firstCfg.FileName = "first"
@@ -130,8 +130,8 @@ func TestInstanceSetLevel(t *testing.T) {
 }
 
 func TestConfigureCorePublishesGlobals(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	var buffer bytes.Buffer
 	core := zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&buffer), zap.DebugLevel)
 	cleanup, err := ConfigureCore(nil, core)
@@ -159,7 +159,7 @@ func TestConfigureCorePublishesGlobals(t *testing.T) {
 }
 
 func TestConfigureCoreCleanupOrderAndErrors(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 	syncErr := errors.New("sync failed")
 	closeErr := errors.New("close failed")
 	sink := &recordingWriteSyncCloser{syncErr: syncErr}
@@ -196,8 +196,8 @@ func TestConfigureCoreCleanupOrderAndErrors(t *testing.T) {
 }
 
 func TestConfigureSplitRoutesLevels(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	directory := t.TempDir()
 	level, format := "debug", "json"
 	cleanup, err := ConfigureSplit(&ConfigPatch{LogPath: &directory, Level: &level, Format: &format})
@@ -223,8 +223,8 @@ func TestConfigureSplitRoutesLevels(t *testing.T) {
 }
 
 func TestConfigureCoreOwnership(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	core := zapcore.NewNopCore()
 	calls := 0
 	callback := func() error { calls++; return nil }
@@ -318,8 +318,8 @@ func TestSplitInstanceCloseOrderAndErrors(t *testing.T) {
 }
 
 func TestGlobalConfigurationEntrypointsShareGuard(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	directory := t.TempDir()
 	entries := []func() (func() error, error){
 		func() (func() error, error) { return Configure(nil) },
@@ -353,8 +353,8 @@ func TestGlobalConfigurationEntrypointsShareGuard(t *testing.T) {
 }
 
 func TestConfigureSplitFailureCanRetry(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	directory := t.TempDir()
 	badLevel := "invalid"
 	if cleanup, err := ConfigureSplit(&ConfigPatch{Level: &badLevel}); err == nil || cleanup != nil {
@@ -381,8 +381,8 @@ func TestConfigureSplitFailureCanRetry(t *testing.T) {
 }
 
 func TestConfigureSplitCleanupStopsWorker(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	cfg := DefaultConfig()
 	cfg.LogPath = t.TempDir()
 	i, err := NewSplit(cfg)
@@ -432,8 +432,8 @@ func TestSplitInstanceCaller(t *testing.T) {
 }
 
 func TestConfigureCoreSetLevel(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	var buffer bytes.Buffer
 	core := zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&buffer), zap.WarnLevel)
 	cleanup, err := ConfigureCore(nil, core)
@@ -482,8 +482,8 @@ func TestInstanceSetLevelConcurrentWithClose(t *testing.T) {
 }
 
 func TestConfigureSplitCreationRollback(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	directory := t.TempDir()
 	date := time.Now().Format("2006-01-02")
 	blocked := filepath.Join(directory, "-error-"+date+".log")
@@ -585,6 +585,30 @@ func TestBuildEncoderConfigColorContract(t *testing.T) {
 	}
 }
 
+// isolateGlobalState preserves the caller's globals without closing its resources.
+// Tests using package globals must remain serial.
+func isolateGlobalState(t testing.TB) {
+	t.Helper()
+	configureMu.Lock()
+	previousLogger, previousConfig := globalLogger, globalConfig
+	previousLevel, previousConfigured := zapGlobalLevel, configured
+	previousCleanup := globalCleanup
+	globalLogger, globalConfig, globalCleanup = nil, nil, nil
+	zapGlobalLevel = zap.NewAtomicLevel()
+	configured = false
+	configureMu.Unlock()
+	restoreZap := zap.ReplaceGlobals(zap.NewNop())
+	t.Cleanup(func() {
+		resetGlobalState(t)
+		configureMu.Lock()
+		globalLogger, globalConfig = previousLogger, previousConfig
+		zapGlobalLevel, configured = previousLevel, previousConfigured
+		globalCleanup = previousCleanup
+		configureMu.Unlock()
+		restoreZap()
+	})
+}
+
 // resetGlobalState isolates tests that modify globals and reports resource cleanup errors.
 func resetGlobalState(t testing.TB) {
 	t.Helper()
@@ -608,13 +632,6 @@ func resetGlobalState(t testing.TB) {
 	zap.ReplaceGlobals(zap.NewNop())
 }
 
-func registerGlobalCleanup(t *testing.T) {
-	t.Helper()
-	t.Cleanup(func() {
-		resetGlobalState(t)
-	})
-}
-
 func registerFileCleanup(t *testing.T, file *os.File) {
 	t.Helper()
 	if file == nil {
@@ -628,7 +645,7 @@ func registerFileCleanup(t *testing.T, file *os.File) {
 }
 
 func TestInit_WithNilConfig(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	// Use custom buffer to capture output
 	var buf bytes.Buffer
@@ -660,7 +677,7 @@ func TestInit_WithNilConfig(t *testing.T) {
 }
 
 func TestLogFunctions_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	// Should not panic when globalLogger is nil
 	Debug("debug message")
@@ -671,7 +688,7 @@ func TestLogFunctions_NilLogger(t *testing.T) {
 }
 
 func TestSetLevel(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	// Set initial level
 	zapGlobalLevel.SetLevel(zap.InfoLevel)
@@ -690,7 +707,7 @@ func TestSetLevel(t *testing.T) {
 }
 
 func TestGetLogger_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	logger := GetLogger()
 	if logger != nil {
@@ -699,7 +716,7 @@ func TestGetLogger_NilLogger(t *testing.T) {
 }
 
 func TestSync_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	err := Sync()
 	if err != nil {
@@ -708,7 +725,7 @@ func TestSync_NilLogger(t *testing.T) {
 }
 
 func TestLogWithFields(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -746,7 +763,7 @@ func TestLogWithFields(t *testing.T) {
 }
 
 func TestSetLevel_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -777,7 +794,7 @@ func TestSetLevel_WithLogger(t *testing.T) {
 }
 
 func TestLogAllLevels(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -818,7 +835,7 @@ func TestLogAllLevels(t *testing.T) {
 
 // Test Init and initLogger
 func TestInitLogger_WithConsoleOutput(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	cfg := &Config{
 		Level:        "debug",
@@ -839,7 +856,7 @@ func TestInitLogger_WithConsoleOutput(t *testing.T) {
 }
 
 func TestInitLogger_WithJSONFormat(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	cfg := &Config{
 		Level:        "info",
@@ -856,7 +873,7 @@ func TestInitLogger_WithJSONFormat(t *testing.T) {
 }
 
 func TestInitLogger_WithColorEnabled(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	cfg := &Config{
 		Level:        "info",
@@ -873,10 +890,9 @@ func TestInitLogger_WithColorEnabled(t *testing.T) {
 }
 
 func TestInitLogger_WithFileOutput(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
-	registerGlobalCleanup(t)
 
 	cfg := &Config{
 		Level:   "info",
@@ -902,10 +918,9 @@ func TestInitLogger_WithFileOutput(t *testing.T) {
 }
 
 func TestInitLogger_WithFileAndConsoleOutput(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
-	registerGlobalCleanup(t)
 
 	cfg := &Config{
 		Level:    "debug",
@@ -923,10 +938,9 @@ func TestInitLogger_WithFileAndConsoleOutput(t *testing.T) {
 }
 
 func TestInitLogger_WithAllOptions(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
-	registerGlobalCleanup(t)
 
 	cfg := &Config{
 		Level:         "debug",
@@ -948,7 +962,7 @@ func TestInitLogger_WithAllOptions(t *testing.T) {
 }
 
 func TestInitLogger_EmptyOutputs(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	cfg := &Config{
 		Level:   "info",
@@ -964,7 +978,7 @@ func TestInitLogger_EmptyOutputs(t *testing.T) {
 }
 
 func TestInitLogger_NilConfig(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	// Pass nil, should use default config
 	initLogger(nil)
@@ -975,7 +989,7 @@ func TestInitLogger_NilConfig(t *testing.T) {
 }
 
 func TestBuildConsoleCore_JSONFormat(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	globalConfig = &Config{
 		Format: "json",
@@ -996,7 +1010,7 @@ func TestBuildConsoleCore_JSONFormat(t *testing.T) {
 }
 
 func TestBuildConsoleCore_ConsoleFormat(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	globalConfig = &Config{
 		Format: "console",
@@ -1017,7 +1031,7 @@ func TestBuildConsoleCore_ConsoleFormat(t *testing.T) {
 }
 
 func TestBuildFileCore_JSONFormat(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
 
@@ -1042,7 +1056,7 @@ func TestBuildFileCore_JSONFormat(t *testing.T) {
 }
 
 func TestBuildFileCore_ConsoleFormat(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
 
@@ -1067,7 +1081,7 @@ func TestBuildFileCore_ConsoleFormat(t *testing.T) {
 }
 
 func TestBuildFileCore_WithFileName(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
 
@@ -1092,7 +1106,10 @@ func TestBuildFileCore_WithFileName(t *testing.T) {
 	}
 
 	// Verify custom filename
-	files, _ := os.ReadDir(tmpDir)
+	files, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	found := false
 	for _, f := range files {
 		if f.Name() == "custom.log" {
@@ -1106,13 +1123,11 @@ func TestBuildFileCore_WithFileName(t *testing.T) {
 }
 
 func TestBuildFileCore_EmptyLogPath(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	// Use temp directory since default would use ./logs
-	originalWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
-	_ = os.Chdir(tmpDir)
-	defer func() { _ = os.Chdir(originalWd) }()
+	t.Chdir(tmpDir)
 
 	globalConfig = &Config{
 		Format:  "json",
@@ -1239,8 +1254,7 @@ func TestConfigureWithOptionsUsesConfiguredPermissions(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not provide equivalent POSIX mode semantics")
 	}
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
 
 	parent := t.TempDir()
 	referenceDir := filepath.Join(parent, "reference")
@@ -1334,8 +1348,7 @@ func TestNewCleanupIsConcurrentAndIdempotent(t *testing.T) {
 }
 
 func TestConfigureCanRetryAfterFailure(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
 
 	tmpDir := t.TempDir()
 	notDirectory := filepath.Join(tmpDir, "not-directory")
@@ -1369,8 +1382,7 @@ func TestConfigureCanRetryAfterFailure(t *testing.T) {
 }
 
 func TestConfigureRejectsSecondSuccess(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
 
 	cleanup, err := Configure(nil)
 	if err != nil {
@@ -1394,8 +1406,7 @@ func TestConfigureRejectsSecondSuccess(t *testing.T) {
 }
 
 func TestConfigureConcurrent(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
 
 	const callers = 8
 	type result struct {
@@ -1436,8 +1447,7 @@ func TestConfigureConcurrent(t *testing.T) {
 }
 
 func TestLegacyInitCompatibility(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
 
 	Init(nil)
 	if GetLogger() == nil {
@@ -1456,4 +1466,35 @@ type recordingCloser struct {
 func (c *recordingCloser) Close() error {
 	*c.order = append(*c.order, c.name)
 	return c.err
+}
+
+func TestGlobalStateIsolationRestoresCaller(t *testing.T) {
+	isolateGlobalState(t)
+	originalLogger := zap.NewNop()
+	originalConfig := DefaultConfig()
+	originalLevel := zap.NewAtomicLevelAt(zap.WarnLevel)
+	originalCalls, testCalls := 0, 0
+	globalLogger, globalConfig, zapGlobalLevel = originalLogger, originalConfig, originalLevel
+	configured = true
+	globalCleanup = func() error { originalCalls++; return nil }
+	restoreZap := zap.ReplaceGlobals(originalLogger)
+	t.Cleanup(restoreZap)
+	originalCore := zap.S().Desugar().Core()
+
+	t.Run("isolated", func(t *testing.T) {
+		isolateGlobalState(t)
+		if globalLogger != nil || globalConfig != nil || configured || originalCalls != 0 {
+			t.Fatal("isolation must detach caller state without releasing it")
+		}
+		core := zapcore.NewCore(zapcore.NewJSONEncoder(testEncoderConfig()), zapcore.AddSync(io.Discard), zap.DebugLevel)
+		if _, err := ConfigureCore(nil, core, WithCoreCleanup(func() error { testCalls++; return nil })); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if globalLogger != originalLogger || globalConfig != originalConfig || !configured || zapGlobalLevel != originalLevel {
+		t.Fatal("isolation did not restore package state")
+	}
+	if zap.L() != originalLogger || zap.S().Desugar().Core() != originalCore || originalCalls != 0 || testCalls != 1 {
+		t.Fatalf("isolation lost zap state or ownership: caller cleanup=%d, test cleanup=%d", originalCalls, testCalls)
+	}
 }

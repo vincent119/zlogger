@@ -132,8 +132,8 @@ func TestFileOutputEntryPointsRejectInvalidPermissionBeforeIO(t *testing.T) {
 		{
 			name: "ConfigureWithOptions",
 			run: func(t *testing.T, base string) error {
-				resetGlobalState(t)
-				t.Cleanup(func() { resetGlobalState(t) })
+				isolateGlobalState(t)
+
 				outputs := []string{"file"}
 				fileName := "app.log"
 				cleanup, err := ConfigureWithOptions(&ConfigPatch{

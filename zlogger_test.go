@@ -2,7 +2,6 @@ package zlogger
 
 import (
 	"bytes"
-	"sync"
 	"testing"
 
 	"go.uber.org/zap"
@@ -10,7 +9,7 @@ import (
 )
 
 func TestSugar_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	sugar := Sugar()
 	if sugar != nil {
@@ -19,7 +18,7 @@ func TestSugar_NilLogger(t *testing.T) {
 }
 
 func TestSugar_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	// Create test logger
 	var buf bytes.Buffer
@@ -44,7 +43,7 @@ func TestSugar_WithLogger(t *testing.T) {
 }
 
 func TestNamed_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	named := Named("test")
 	if named != nil {
@@ -53,7 +52,7 @@ func TestNamed_NilLogger(t *testing.T) {
 }
 
 func TestNamed_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -78,7 +77,7 @@ func TestNamed_WithLogger(t *testing.T) {
 }
 
 func TestWith_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	withLogger := With(String("key", "value"))
 	if withLogger != nil {
@@ -87,7 +86,7 @@ func TestWith_NilLogger(t *testing.T) {
 }
 
 func TestWith_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -119,7 +118,7 @@ func TestWith_WithLogger(t *testing.T) {
 }
 
 func TestWithOptions_NilLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	optLogger := WithOptions(zap.AddCaller())
 	if optLogger != nil {
@@ -128,7 +127,7 @@ func TestWithOptions_NilLogger(t *testing.T) {
 }
 
 func TestWithOptions_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -183,7 +182,7 @@ func TestNewProduction(t *testing.T) {
 }
 
 func TestGetLogger_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -210,7 +209,7 @@ func TestGetLogger_WithLogger(t *testing.T) {
 }
 
 func TestSync_WithLogger(t *testing.T) {
-	resetGlobalState(t)
+	isolateGlobalState(t)
 
 	var buf bytes.Buffer
 	encoderConfig := zapcore.EncoderConfig{
@@ -230,10 +229,4 @@ func TestSync_WithLogger(t *testing.T) {
 	err := Sync()
 	// Sync may return error (stdout/stderr sync issue), but should not panic
 	_ = err
-}
-
-// Reset global state for testing (if core_test.go not exported)
-func init() {
-	// Ensure once can be reset
-	_ = sync.Once{}
 }

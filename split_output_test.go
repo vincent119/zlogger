@@ -231,6 +231,7 @@ type manualRotationTimer struct {
 	ch      chan time.Time
 	mu      sync.Mutex
 	stopped bool
+	delay   time.Duration
 }
 
 func newManualRotationTimer() *manualRotationTimer {
@@ -278,8 +279,9 @@ func (c *manualRotationClock) Now() time.Time {
 	return c.now
 }
 
-func (c *manualRotationClock) NewTimer(time.Duration) rotationTimer {
+func (c *manualRotationClock) NewTimer(delay time.Duration) rotationTimer {
 	timer := newManualRotationTimer()
+	timer.delay = delay
 	c.timers <- timer
 	return timer
 }
@@ -492,7 +494,11 @@ func TestNewSplitOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSplitOutput failed: %v", err)
 	}
-	defer func() { _ = so.Close() }()
+	t.Cleanup(func() {
+		if err := so.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	if so.directory != tmpDir {
 		t.Errorf("expected directory %s, got %s", tmpDir, so.directory)
@@ -540,124 +546,63 @@ func TestNewSplitOutputRejectsUnsafePrefix(t *testing.T) {
 	}
 }
 
-func TestSplitOutput_Write_InfoLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
+func TestSplitOutputWriteRoutesLevels(t *testing.T) {
+	tests := []struct {
+		name   string
+		level  zapcore.Level
+		target string
+	}{
+		{"debug", zapcore.DebugLevel, "info"},
+		{"info", zapcore.InfoLevel, "info"},
+		{"warn", zapcore.WarnLevel, "warn"},
+		{"error", zapcore.ErrorLevel, "error"},
+		{"dpanic", zapcore.DPanicLevel, "error"},
+		{"panic", zapcore.PanicLevel, "error"},
+		{"fatal", zapcore.FatalLevel, "error"},
 	}
-	defer func() { _ = so.Close() }()
-
-	testData := []byte("INFO test log message\n")
-	n, err := so.Write(zapcore.InfoLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify file exists
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-info-*.log"))
-	if len(files) == 0 {
-		t.Error("expected info log file to be created")
-	}
-}
-
-func TestSplitOutput_Write_WarnLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	testData := []byte("WARN test log message\n")
-	n, err := so.Write(zapcore.WarnLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify file exists
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-warn-*.log"))
-	if len(files) == 0 {
-		t.Error("expected warn log file to be created")
-	}
-}
-
-func TestSplitOutput_Write_ErrorLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	testData := []byte("ERROR test log message\n")
-	n, err := so.Write(zapcore.ErrorLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify file exists
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-error-*.log"))
-	if len(files) == 0 {
-		t.Error("expected error log file to be created")
-	}
-}
-
-func TestSplitOutput_Write_DebugLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	// Debug level should write to info file
-	testData := []byte("DEBUG test log message\n")
-	n, err := so.Write(zapcore.DebugLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-}
-
-func TestSplitOutput_Write_FatalLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	// Fatal level should write to error file
-	testData := []byte("FATAL test log message\n")
-	n, err := so.Write(zapcore.FatalLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify written to error file
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-error-*.log"))
-	if len(files) == 0 {
-		t.Error("expected error log file to be created for Fatal level")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			output, err := NewSplitOutput(directory, "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := output.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			payload := []byte(tt.name + " test log message\n")
+			if n, err := output.Write(tt.level, payload); err != nil || n != len(payload) {
+				t.Fatalf("Write = (%d, %v), want (%d, nil)", n, err, len(payload))
+			}
+			if err := output.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			if err := output.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, level := range []string{"info", "warn", "error"} {
+				matches, err := filepath.Glob(filepath.Join(directory, "app-"+level+"-*.log"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(matches) != 1 {
+					t.Fatalf("%s files = %v, want one", level, matches)
+				}
+				data, err := os.ReadFile(matches[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				var want []byte
+				if level == tt.target {
+					want = payload
+				}
+				if !bytes.Equal(data, want) {
+					t.Errorf("%s content = %q, want %q", level, data, want)
+				}
+			}
+		})
 	}
 }
 
@@ -672,6 +617,73 @@ func TestSplitOutput_Close(t *testing.T) {
 	err = so.Close()
 	if err != nil {
 		t.Errorf("Close failed: %v", err)
+	}
+}
+
+func TestSplitOutputRotationCalendarBoundaries(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		now  time.Time
+		want time.Duration
+	}{
+		{"spring_midnight", time.Date(2026, 3, 8, 0, 0, 0, 0, newYork), 23 * time.Hour},
+		{"spring_late", time.Date(2026, 3, 8, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"ordinary_midnight", time.Date(2026, 2, 10, 0, 0, 0, 0, newYork), 24 * time.Hour},
+		{"fall_midnight", time.Date(2026, 11, 1, 0, 0, 0, 0, newYork), 25 * time.Hour},
+		{"fall_after_midnight", time.Date(2026, 11, 1, 0, 30, 0, 0, newYork), 24*time.Hour + 30*time.Minute},
+		{"fall_late", time.Date(2026, 11, 1, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"month_end", time.Date(2026, 1, 31, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"year_end", time.Date(2026, 12, 31, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"utc_midnight", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), 24 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clock := newManualRotationClock(tt.now)
+			var mu sync.Mutex
+			calls := 0
+			opener := func(directory, prefix, date string) (splitFileSet, error) {
+				mu.Lock()
+				calls++
+				mu.Unlock()
+				return openSplitFiles(directory, prefix, date)
+			}
+			output, err := newSplitOutput(t.TempDir(), "app", clock, opener)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := output.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			timer := clock.nextTimer(t)
+			if timer.delay != tt.want || timer.delay <= 0 {
+				t.Fatalf("rotation delay = %v, want %v", timer.delay, tt.want)
+			}
+			next := tt.now.Add(timer.delay)
+			wantDate := tt.now.AddDate(0, 0, 1).Format("2006-01-02")
+			if next.Format("2006-01-02") != wantDate || next.Hour() != 0 || next.Minute() != 0 {
+				t.Fatalf("rotation instant = %v, want next calendar midnight %s", next, wantDate)
+			}
+			clock.setNow(next)
+			timer.fire(next)
+			following := clock.nextTimer(t)
+			if following.delay <= 0 {
+				t.Fatalf("following timer must advance: %v", following.delay)
+			}
+			if err := output.Close(); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if calls != 2 || !following.isStopped() {
+				t.Fatalf("rotation calls = %d, stopped = %t", calls, following.isStopped())
+			}
+		})
 	}
 }
 
@@ -1018,7 +1030,11 @@ func TestSplitOutputWrapper_Write(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSplitOutput failed: %v", err)
 	}
-	defer func() { _ = so.Close() }()
+	t.Cleanup(func() {
+		if err := so.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	wrapper := &splitOutputWrapper{so: so, lvl: zapcore.InfoLevel}
 	testData := []byte("wrapper test\n")
@@ -1038,7 +1054,11 @@ func TestSplitOutputWrapper_Sync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSplitOutput failed: %v", err)
 	}
-	defer func() { _ = so.Close() }()
+	t.Cleanup(func() {
+		if err := so.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	wrapper := &splitOutputWrapper{so: so, lvl: zapcore.InfoLevel}
 	err = wrapper.Sync()
@@ -1121,7 +1141,10 @@ func TestGetSplitCore(t *testing.T) {
 	}
 
 	// Verify files created
-	files, _ := os.ReadDir(tmpDir)
+	files, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(files) < 3 {
 		t.Errorf("expected at least 3 log files, got %d", len(files))
 	}

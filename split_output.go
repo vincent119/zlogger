@@ -367,8 +367,8 @@ func (s *SplitOutput) rotateDaily() {
 
 	for {
 		now := s.clock.Now()
-		next := now.Add(24 * time.Hour)
-		next = time.Date(next.Year(), next.Month(), next.Day(), 0, 0, 0, 0, next.Location())
+		// Calendar days can span 23 or 25 hours across daylight-saving transitions.
+		next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 		timer := s.clock.NewTimer(next.Sub(now))
 
 		select {

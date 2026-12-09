@@ -173,6 +173,18 @@ Messages, free text, field names, code evaluated before Field construction, exte
 pre-bound encoder fields, and original I/O errors are outside the protection boundary.
 Marshalers remain trusted code. A marshaler that never returns can't be interrupted.
 
+## Input size and collection boundaries
+
+The 1,024-item and 32-level redaction budgets do not limit bytes. Bound externally
+supplied strings, byte slices, messages, and request IDs at the application boundary.
+Set storage capacity, retention, and alerts in the sink or host. The logger does not
+truncate these values or enforce a retention policy.
+
+For machine collection, use JSON and a fixed message with external text in fields.
+If a collector parses console output by line, validate CR/LF, terminal controls, and
+duplicate-key handling with that collector; structured fields alone do not establish
+its parsing or authorization behavior.
+
 ## Failure events can contain sensitive errors
 
 `OutputFailure` stores no log body or fields, and Err is excluded from JSON/YAML serialization.
