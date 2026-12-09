@@ -147,7 +147,7 @@ make verify
 smoke tests. Run `make vuln` separately for reachable vulnerabilities.
 The Makefile pins tool versions.
 
-CI runs race tests on Go 1.25.12 and 1.26.9, with compatibility jobs for Linux, macOS 15,
+CI runs race tests on Go 1.25.12 and 1.26.12, with compatibility jobs for Linux, macOS 15,
 and Windows 2025. File-permission behavior still depends on the operating system.
 
 ## License
