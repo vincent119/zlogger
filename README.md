@@ -140,7 +140,7 @@ make verify
 `make verify` 會執行格式、vet、lint、race、90% 覆蓋率檢查與 logger 效能冒煙測試。
 另用 `make vuln` 掃描可達漏洞。工具版本以 Makefile 為準。
 
-CI 的 race 測試使用 Go 1.25.12、1.26.9，相容性工作涵蓋 Linux、macOS 15 與 Windows 2025。
+CI 的 race 測試使用 Go 1.25.12、1.26.12，相容性工作涵蓋 Linux、macOS 15 與 Windows 2025。
 這些是測試環境，不代表所有作業系統都有相同的檔案權限行為。
 
 ## 授權
