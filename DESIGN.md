@@ -265,7 +265,7 @@ type Field = zap.Field
 ### 6.1 JSON escaping ownership
 
 - JSON escaping 由建立 core 時選擇的 encoder 負責，zlogger 不在 logger 建立後更換 encoder。
-- zap v1.27.0 的 JSON encoder 會處理 quote、backslash、控制字元與無效 UTF-8，但不進行 HTML browser／JSONP protection escaping。
+- zap v1.28.0 的 JSON encoder 會處理 quote、backslash、控制字元與無效 UTF-8，但不進行 HTML browser／JSONP protection escaping。
 - `NewNoEscapeJSONEncoder` 與 `DisableHTMLEscaping` 僅為 v1 source compatibility 保留，均已標記 `Deprecated:`。
 - 新程式應直接使用 `zapcore.NewJSONEncoder`，或在建立 core 時選擇符合需求的 encoder。
 
@@ -273,7 +273,7 @@ type Field = zap.Field
 
 - zlogger 不根據 field key 或 message 內容執行隱含字串改寫。
 - 名為 `sql` 的 field 與一般 string field 套用相同規則，不會自動移除反斜線或引號。
-- SQL formatting 與參數化查詢屬呼叫端或資料庫層責任；欄位遮罩須明確啟用 NewRedactingCore，不是預設隱含行為。
+- SQL formatting 與參數化查詢屬呼叫端或資料庫層責任；欄位遮罩須明確啟用 Config.Redaction 或 NewRedactingCore，不是預設隱含行為。
 - `DisableHTMLEscaping` 無法修改既有 logger 的 encoder；compatibility 實作只原樣回傳輸入 logger。
 
 ---
@@ -455,7 +455,7 @@ func Info(msg string, fields ...Field) {
 - `os.Root` 不等同 filesystem sandbox：`OpenRoot` 會跟隨 base path symlink，且不防 mount boundary、bind mount、特殊裝置或惡意 filesystem。競態中的 root 內 symlink 可能被跟隨，不承諾原子拒絕所有 symlink。
 - Go `js`、`plan9`、`wasip1` 另有標準庫限制；目前跨平台 CI 契約為 Linux、macOS 與 Windows。
 - 敏感欄位採白名單；token、密碼、Authorization、cookie 與完整個資不得進入日誌。
-- `Redacted` 需由呼叫端主動使用；自動欄位遮罩僅在 NewRedactingCore 明確啟用時提供。
+- `Redacted` 需由呼叫端主動使用；自動欄位遮罩須明確啟用高階 Config.Redaction 或低階 NewRedactingCore。
 
 ---
 
@@ -537,6 +537,8 @@ SplitOutput 基線：
 
 - `BenchmarkLoggerSplitOutputWrite` 使用無狀態記憶體 sink，量測 serial、同 level 並行與
   混合 level 並行；不包含磁碟、Sync、rotation worker 或額外 sink 鎖。
+- `BenchmarkLoggerSplitOutputFileWrite` 另以暫存目錄的一般檔案量測相同三種模式，
+  包含實際 Write，但不在每筆呼叫 Sync；不能據此推定落盤耐久性或 production 吞吐。
 - Go 1.26.5 中位數分別為 14.30 ns、90.59 ns、94.45 ns，三者皆為 0 B/op、
   0 allocs/op。這些數值只代表隔離後的 routing 與 mutex 成本，不代表檔案吞吐。
 - 2 秒並行 mutex profile 中，`(*SplitOutput).Write` 累積涵蓋 96.59% mutex delay，

@@ -494,7 +494,11 @@ func TestNewSplitOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSplitOutput failed: %v", err)
 	}
-	defer func() { _ = so.Close() }()
+	t.Cleanup(func() {
+		if err := so.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	if so.directory != tmpDir {
 		t.Errorf("expected directory %s, got %s", tmpDir, so.directory)
@@ -542,124 +546,63 @@ func TestNewSplitOutputRejectsUnsafePrefix(t *testing.T) {
 	}
 }
 
-func TestSplitOutput_Write_InfoLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
+func TestSplitOutputWriteRoutesLevels(t *testing.T) {
+	tests := []struct {
+		name   string
+		level  zapcore.Level
+		target string
+	}{
+		{"debug", zapcore.DebugLevel, "info"},
+		{"info", zapcore.InfoLevel, "info"},
+		{"warn", zapcore.WarnLevel, "warn"},
+		{"error", zapcore.ErrorLevel, "error"},
+		{"dpanic", zapcore.DPanicLevel, "error"},
+		{"panic", zapcore.PanicLevel, "error"},
+		{"fatal", zapcore.FatalLevel, "error"},
 	}
-	defer func() { _ = so.Close() }()
-
-	testData := []byte("INFO test log message\n")
-	n, err := so.Write(zapcore.InfoLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify file exists
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-info-*.log"))
-	if len(files) == 0 {
-		t.Error("expected info log file to be created")
-	}
-}
-
-func TestSplitOutput_Write_WarnLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	testData := []byte("WARN test log message\n")
-	n, err := so.Write(zapcore.WarnLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify file exists
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-warn-*.log"))
-	if len(files) == 0 {
-		t.Error("expected warn log file to be created")
-	}
-}
-
-func TestSplitOutput_Write_ErrorLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	testData := []byte("ERROR test log message\n")
-	n, err := so.Write(zapcore.ErrorLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify file exists
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-error-*.log"))
-	if len(files) == 0 {
-		t.Error("expected error log file to be created")
-	}
-}
-
-func TestSplitOutput_Write_DebugLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	// Debug level should write to info file
-	testData := []byte("DEBUG test log message\n")
-	n, err := so.Write(zapcore.DebugLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-}
-
-func TestSplitOutput_Write_FatalLevel(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	so, err := NewSplitOutput(tmpDir, "app")
-	if err != nil {
-		t.Fatalf("NewSplitOutput failed: %v", err)
-	}
-	defer func() { _ = so.Close() }()
-
-	// Fatal level should write to error file
-	testData := []byte("FATAL test log message\n")
-	n, err := so.Write(zapcore.FatalLevel, testData)
-	if err != nil {
-		t.Errorf("Write failed: %v", err)
-	}
-	if n != len(testData) {
-		t.Errorf("expected to write %d bytes, wrote %d", len(testData), n)
-	}
-
-	// Verify written to error file
-	files, _ := filepath.Glob(filepath.Join(tmpDir, "app-error-*.log"))
-	if len(files) == 0 {
-		t.Error("expected error log file to be created for Fatal level")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			directory := t.TempDir()
+			output, err := NewSplitOutput(directory, "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := output.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			payload := []byte(tt.name + " test log message\n")
+			if n, err := output.Write(tt.level, payload); err != nil || n != len(payload) {
+				t.Fatalf("Write = (%d, %v), want (%d, nil)", n, err, len(payload))
+			}
+			if err := output.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			if err := output.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, level := range []string{"info", "warn", "error"} {
+				matches, err := filepath.Glob(filepath.Join(directory, "app-"+level+"-*.log"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(matches) != 1 {
+					t.Fatalf("%s files = %v, want one", level, matches)
+				}
+				data, err := os.ReadFile(matches[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				var want []byte
+				if level == tt.target {
+					want = payload
+				}
+				if !bytes.Equal(data, want) {
+					t.Errorf("%s content = %q, want %q", level, data, want)
+				}
+			}
+		})
 	}
 }
 
@@ -1087,7 +1030,11 @@ func TestSplitOutputWrapper_Write(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSplitOutput failed: %v", err)
 	}
-	defer func() { _ = so.Close() }()
+	t.Cleanup(func() {
+		if err := so.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	wrapper := &splitOutputWrapper{so: so, lvl: zapcore.InfoLevel}
 	testData := []byte("wrapper test\n")
@@ -1107,7 +1054,11 @@ func TestSplitOutputWrapper_Sync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSplitOutput failed: %v", err)
 	}
-	defer func() { _ = so.Close() }()
+	t.Cleanup(func() {
+		if err := so.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	wrapper := &splitOutputWrapper{so: so, lvl: zapcore.InfoLevel}
 	err = wrapper.Sync()
@@ -1190,7 +1141,10 @@ func TestGetSplitCore(t *testing.T) {
 	}
 
 	// Verify files created
-	files, _ := os.ReadDir(tmpDir)
+	files, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(files) < 3 {
 		t.Errorf("expected at least 3 log files, got %d", len(files))
 	}

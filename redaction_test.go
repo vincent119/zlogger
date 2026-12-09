@@ -268,8 +268,8 @@ func TestRedactingCoreLevelAndSinkErrors(t *testing.T) {
 }
 
 func TestRedactingCoreGlobalAndSplit(t *testing.T) {
-	resetGlobalState(t)
-	t.Cleanup(func() { resetGlobalState(t) })
+	isolateGlobalState(t)
+
 	info, warn, fail := &recordingSplitSink{}, &recordingSplitSink{}, &recordingSplitSink{}
 	var cores []zapcore.Core
 	for _, route := range []struct {
