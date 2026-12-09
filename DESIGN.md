@@ -596,7 +596,7 @@ SplitOutput 基線：
 ### 14.1 Go 支援政策
 
 - `go.mod` 最低版本為 Go 1.25.0，不加入 `toolchain` directive。
-- CI 相容性最低版本固定為 Go 1.25.12，安全掃描與現行版本固定為 Go 1.26.9。
+- CI 相容性最低版本固定為 Go 1.25.12，安全掃描與現行版本固定為 Go 1.26.12。
 - 新的 security patch 由獨立 PR 更新精確版本，不使用 `stable` 或浮動版本。
 - 提高最低 minor 版本屬 build-time 相容性變更，必須在 README 與 PR 說明。
 
@@ -604,15 +604,17 @@ SplitOutput 基線：
 
 | Job | Runner | 驗證 |
 |-----|--------|------|
-| Race | Ubuntu 24.04 | Go 1.25.12、1.26.9 執行 `-race` |
-| Vulnerability | Ubuntu 24.04 | Go 1.26.9 執行 govulncheck v1.6.0；Go 1.25 僅保留相容性驗證 |
-| Portability | macOS 15、Windows 2025 | Go 1.26.9 一般測試 |
+| Race | Ubuntu 24.04 | Go 1.25.12、1.26.12 執行 `-race` |
+| Vulnerability | Ubuntu 24.04 | Go 1.26.12 執行 govulncheck v1.9.0；Go 1.25 僅保留相容性驗證 |
+| Portability | macOS 15、Windows 2025 | Go 1.26.12 一般測試 |
 | Lint | Ubuntu 24.04 | golangci-lint v2.12.2、go vet、格式 |
 | Coverage | Ubuntu 24.04 | atomic coverage 不低於 90% |
 | Benchmark | Ubuntu 24.04 | logger benchmark smoke test |
 
 所有外部 GitHub Actions 使用官方 tag 對應的完整 40 字元 commit SHA，workflow
 token 只有 `contents: read`。品質判定不依賴 Codecov 或 repository secret。
+所有 checkout 明確設定 `persist-credentials: false`；Codecov 僅在 `main` 的 push 上傳，
+PR 仍執行相同的 90% 覆蓋率閘門。
 
 ### 14.3 本機驗證與 benchmark
 
@@ -632,7 +634,7 @@ CI 只確認 benchmark 可執行；工具鏈或程式碼升級的效能比較需
 
 ### 14.4 漏洞與依賴更新政策
 
-`make vuln` 與獨立 CI matrix 固定使用 govulncheck v1.6.0，並明確查詢
+`make vuln` 與獨立 CI matrix 固定使用 govulncheck v1.9.0，並明確查詢
 `https://vuln.go.dev`。Scanner 版本固定以避免工具行為漂移；漏洞資料維持即時，讓新揭露
 問題能阻擋既有提交。可達漏洞、scanner 版本錯誤、網路或資料庫錯誤皆採 fail closed；
 基礎設施暫時失敗時由維護者人工 rerun，不加入 bypass。`make verify` 不包含漏洞掃描，
