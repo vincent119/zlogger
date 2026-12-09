@@ -613,6 +613,8 @@ SplitOutput 基線：
 
 所有外部 GitHub Actions 使用官方 tag 對應的完整 40 字元 commit SHA，workflow
 token 只有 `contents: read`。品質判定不依賴 Codecov 或 repository secret。
+所有 checkout 明確設定 `persist-credentials: false`；Codecov 僅在 `main` 的 push 上傳，
+PR 仍執行相同的 90% 覆蓋率閘門。
 
 ### 14.3 本機驗證與 benchmark
 
