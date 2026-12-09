@@ -31,6 +31,10 @@ redaction with `NewRedactingCore`. See [security](security.md) for examples and 
 
 ## Three daily files
 
+Daily rotation follows the local calendar: the next timer targets midnight of the next
+local date, including 23-hour and 25-hour daylight-saving days. It is not a fixed
+24-hour interval. Writes remain synchronous and unbuffered; Sync flushes explicitly.
+
 The info file receives DEBUG and INFO, warn receives WARN, and error receives ERROR,
 DPANIC, PANIC, and FATAL. Configured level thresholds still apply.
 The default info threshold filters out DEBUG.

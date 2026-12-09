@@ -231,6 +231,7 @@ type manualRotationTimer struct {
 	ch      chan time.Time
 	mu      sync.Mutex
 	stopped bool
+	delay   time.Duration
 }
 
 func newManualRotationTimer() *manualRotationTimer {
@@ -278,8 +279,9 @@ func (c *manualRotationClock) Now() time.Time {
 	return c.now
 }
 
-func (c *manualRotationClock) NewTimer(time.Duration) rotationTimer {
+func (c *manualRotationClock) NewTimer(delay time.Duration) rotationTimer {
 	timer := newManualRotationTimer()
+	timer.delay = delay
 	c.timers <- timer
 	return timer
 }
@@ -672,6 +674,73 @@ func TestSplitOutput_Close(t *testing.T) {
 	err = so.Close()
 	if err != nil {
 		t.Errorf("Close failed: %v", err)
+	}
+}
+
+func TestSplitOutputRotationCalendarBoundaries(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		now  time.Time
+		want time.Duration
+	}{
+		{"spring_midnight", time.Date(2026, 3, 8, 0, 0, 0, 0, newYork), 23 * time.Hour},
+		{"spring_late", time.Date(2026, 3, 8, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"ordinary_midnight", time.Date(2026, 2, 10, 0, 0, 0, 0, newYork), 24 * time.Hour},
+		{"fall_midnight", time.Date(2026, 11, 1, 0, 0, 0, 0, newYork), 25 * time.Hour},
+		{"fall_after_midnight", time.Date(2026, 11, 1, 0, 30, 0, 0, newYork), 24*time.Hour + 30*time.Minute},
+		{"fall_late", time.Date(2026, 11, 1, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"month_end", time.Date(2026, 1, 31, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"year_end", time.Date(2026, 12, 31, 23, 30, 0, 0, newYork), 30 * time.Minute},
+		{"utc_midnight", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), 24 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clock := newManualRotationClock(tt.now)
+			var mu sync.Mutex
+			calls := 0
+			opener := func(directory, prefix, date string) (splitFileSet, error) {
+				mu.Lock()
+				calls++
+				mu.Unlock()
+				return openSplitFiles(directory, prefix, date)
+			}
+			output, err := newSplitOutput(t.TempDir(), "app", clock, opener)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := output.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			timer := clock.nextTimer(t)
+			if timer.delay != tt.want || timer.delay <= 0 {
+				t.Fatalf("rotation delay = %v, want %v", timer.delay, tt.want)
+			}
+			next := tt.now.Add(timer.delay)
+			wantDate := tt.now.AddDate(0, 0, 1).Format("2006-01-02")
+			if next.Format("2006-01-02") != wantDate || next.Hour() != 0 || next.Minute() != 0 {
+				t.Fatalf("rotation instant = %v, want next calendar midnight %s", next, wantDate)
+			}
+			clock.setNow(next)
+			timer.fire(next)
+			following := clock.nextTimer(t)
+			if following.delay <= 0 {
+				t.Fatalf("following timer must advance: %v", following.delay)
+			}
+			if err := output.Close(); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if calls != 2 || !following.isStopped() {
+				t.Fatalf("rotation calls = %d, stopped = %t", calls, following.isStopped())
+			}
+		})
 	}
 }
 

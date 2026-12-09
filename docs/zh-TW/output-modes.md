@@ -30,6 +30,10 @@
 
 ## 每日三檔
 
+每日換檔依本機時區的曆日計算，下一次 timer 指向下一個當地日期的午夜，
+涵蓋夏令時間的 23 與 25 小時日期，不是固定每隔 24 小時。
+寫入維持同步、無緩衝；需要明確刷新時呼叫 Sync。
+
 Info 檔接收 DEBUG、INFO，warn 檔接收 WARN，error 檔接收 ERROR、DPANIC、PANIC、FATAL。
 設定的 level 門檻仍會先過濾。例如預設 info 不會記錄 DEBUG。
 
