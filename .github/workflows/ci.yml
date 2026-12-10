@@ -167,11 +167,36 @@ jobs:
       - name: 驗證 90% 覆蓋率
         run: make coverage-check
 
-      - name: 上傳覆蓋率至 Codecov
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  codecov:
+    name: Codecov 上傳
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: 檢出程式碼
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 設定 Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_CURRENT_VERSION }}
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: 驗證 90% 覆蓋率
+        run: make coverage-check
+
+      - name: 透過 OIDC 上傳至 Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
           files: ./coverage.out
           disable_search: true
           flags: unittests
