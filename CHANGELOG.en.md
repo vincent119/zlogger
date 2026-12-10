@@ -12,6 +12,20 @@ This document records user-visible changes in each zlogger release. Its format f
 
 There are no recorded changes yet.
 
+## [1.2.2] - 2026-12-10
+
+### Fixed
+
+- Calculated the next midnight rotation by local calendar date for daily three-file output, fixing zero or negative timer delays and repeated rotations during the autumn daylight-saving rollback. Regression tests cover ordinary dates, the spring transition, month-end, and year-end.
+
+### Changed
+
+- Clarified daily rotation and synchronous writes, along with integration guidance for external input sizes, capacity management, and JSON log collection.
+
+### Compatibility notes
+
+- Public APIs, default output and redaction behavior, the minimum Go 1.25 requirement, and runtime dependency versions remain unchanged.
+
 ## [1.2.1] - 2026-10-30
 
 ### Added
@@ -146,7 +160,8 @@ The following existing fixed messages changed relative to `v1.1.0`:
 
 <!-- markdownlint-enable MD024 -->
 
-[Unreleased]: https://github.com/vincent119/zlogger/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/vincent119/zlogger/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/vincent119/zlogger/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/vincent119/zlogger/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/vincent119/zlogger/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/vincent119/zlogger/compare/v1.0.5...v1.1.0

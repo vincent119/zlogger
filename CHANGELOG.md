@@ -12,6 +12,20 @@
 
 目前沒有已記錄的變更。
 
+## [1.2.2] - 2026-12-10
+
+### 修正
+
+- 每日三檔輸出改以當地曆日計算下一次午夜換檔，修正夏令時間秋季回撥時可能產生零或負等待時間、反覆換檔的問題；一般日期、春季切換、月底及跨年均有回歸測試。
+
+### 變更
+
+- 補充每日換檔與同步寫入語意，以及外部輸入大小、容量管理和 JSON 日誌收集的整合注意事項。
+
+### 相容性注意事項
+
+- 公開 API、預設輸出與遮罩行為、最低 Go 1.25 要求及執行期依賴版本維持不變。
+
 ## [1.2.1] - 2026-10-30
 
 ### 新增
@@ -146,7 +160,8 @@
 
 <!-- markdownlint-enable MD024 -->
 
-[未發布]: https://github.com/vincent119/zlogger/compare/v1.2.1...HEAD
+[未發布]: https://github.com/vincent119/zlogger/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/vincent119/zlogger/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/vincent119/zlogger/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/vincent119/zlogger/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/vincent119/zlogger/compare/v1.0.5...v1.1.0
